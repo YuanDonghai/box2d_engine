@@ -9,6 +9,10 @@
 
 #define MAX_LOADSTRING 100
 
+#define SCALE_TEXT_STATIC 1000
+#define STATUS_BOTTOM 1001
+#define TOOLS_LIST 1002
+
 // 全局变量:
 HINSTANCE hInst;                                // 当前实例
 WCHAR szTitle[MAX_LOADSTRING];                  // 标题栏文本
@@ -17,21 +21,27 @@ WCHAR szWindowClass[MAX_LOADSTRING];            // 主窗口类名
 B2DSession g_B2DSession;
 D2D_ENGINE DrawEn;
 
-float flush_fre = 60.0f;
+POINT lMouseDownp, lMouseUpp;
+bool isDragging = false;
+
+
+float flush_fre = 10.0f;
 bool g_Quit = false;
 float size_rate = 1.0f;
-POINT cur_point;
+POINT cur_point, dragging_p;
 int left_size = 300;
 
 void B2D_Step()
 {
+    dragging_p.x = 0;
+    dragging_p.y = 0;
     while (!g_Quit)
     {
         std::chrono::time_point<std::chrono::high_resolution_clock> start = std::chrono::high_resolution_clock::now();
         g_B2DSession.Step();
-        DrawEn.GetResP(1000)->SetText(std::to_wstring(size_rate));
-
-        DrawEn.FlushWholeBox2D(g_B2DSession.m_world, cur_point, size_rate);
+        DrawEn.GetResP(STATUS_BOTTOM)->SetText(std::to_wstring(size_rate), 0);
+        DrawEn.GetResP(STATUS_BOTTOM)->SetText(std::to_wstring(flush_fre) + L" Hz", 1);
+        DrawEn.FlushWholeBox2D(g_B2DSession.m_world, cur_point, size_rate, dragging_p);
 
         std::chrono::time_point<std::chrono::high_resolution_clock> end = std::chrono::high_resolution_clock::now();
         std::chrono::duration<double, std::milli> duration = end - start;
@@ -148,10 +158,24 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
         return FALSE;
     }
 
-    DrawEn.PushRes(STATIC_TEXT, 1000, L"STATIC_TEXT1", { 10, 10, 100, 50 });
-    DrawEn.GetResP(1000)->SetTextFont(L"Arial", L"en-us", 16.0f, D2D1::ColorF(D2D1::ColorF::Red));
-    DrawEn.PushRes(STATIC_TEXT, 1001, L"STATIC_TEXT1", { 10, 200, 100, 250 });
-    DrawEn.PushRes(STATIC_TEXT, 1002, L"STATIC_TEXT1", { 10, 200, 100, 250 });
+    RECT rc;
+    GetClientRect(hWnd, &rc);
+    int width = rc.right - rc.left;
+    int height = rc.bottom - rc.top;
+    cur_point.x = width / 2;
+    cur_point.y = height / 2;
+
+
+    DrawEn.PushRes(STATUS_BAR, STATUS_BOTTOM, L"", { 0, height - 30, 300, height });
+    DrawEn.PushRes(TREE_LIST, TOOLS_LIST, L"", { 5,0, 305, 400 });
+    DrawEn.GetTreeListP(TOOLS_LIST)->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    DrawEn.GetTreeListP(TOOLS_LIST)->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    DrawEn.GetTreeListP(TOOLS_LIST)->PushDataToTreeE(0, 1, L"FORCE");
+    DrawEn.GetTreeListP(TOOLS_LIST)->PushDataToTreeE(1, 101, L"line");
+    DrawEn.GetTreeListP(TOOLS_LIST)->PushDataToTreeE(1, 102, L"point");
+    DrawEn.GetTreeListP(TOOLS_LIST)->PushDataToTreeE(0, 2, L"BODY");
+    DrawEn.GetTreeListP(TOOLS_LIST)->PushDataToTreeE(2, 201, L"circle");
+    DrawEn.GetTreeListP(TOOLS_LIST)->PushDataToTreeE(2, 202, L"rectangle");
 
     return TRUE;
 }
@@ -224,20 +248,31 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         POINT pt;
         pt.x = (int)(short)LOWORD(lParam);
         pt.y = (int)(short)HIWORD(lParam);
-       // ScreenToClient(hWnd, &pt);
-        int id = DrawEn.GetPointOnSrcID(pt);
 
-        if(id>999)
+        if (isDragging)
         {
-            DrawEn.GetResP(1001)->SetText(std::to_wstring(id));
+            dragging_p.x = pt.x - lMouseDownp.x;
+            dragging_p.y = pt.y - lMouseDownp.y;
         }
-        else
-        {
-            //std::wstring str_pos = std::to_wstring(pt.x) + L" , " + std::to_wstring(pt.y);
-            DrawEn.GetResP(1002)->SetText(std::to_wstring(pt.x) + L" , " + std::to_wstring(pt.y));
-            DrawEn.GetResP(1002)->MoveTo(pt);
-        }
+        break;
+    }
+    case WM_LBUTTONDOWN: {
+        lMouseDownp.x = LOWORD(lParam);
+        lMouseDownp.y = HIWORD(lParam);
 
+        isDragging = true;
+        break;
+    }
+    case WM_LBUTTONUP: {
+        if (isDragging)
+        {
+            isDragging = false;
+            dragging_p.x = dragging_p.x / size_rate;
+            dragging_p.y = dragging_p.y / size_rate;
+            DrawEn.MoveViewerCenter(dragging_p);
+            dragging_p.x = 0;
+            dragging_p.y = 0;
+        }
         break;
     }
     case WM_DESTROY:
